@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="sw">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111820"><meta name="description" content="LagosBetMax sports hub">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/styles.css">
+<title>LagosBetMax</title>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#"><span class="brandmark">LB</span><span>LAGOS<span>BETMAX</span><small>SPORTS • LIVE • RESULTS</small></span></a>
+  <div class="top-actions"><button id="searchToggle" class="iconbtn" aria-label="Search">⌕</button><button id="authBtn" class="account">Ingia</button></div>
+</header>
+<nav class="sportnav">
+ <button class="active" data-sport="All">⌂ <span>Nyumbani</span></button>
+ <button data-sport="Football">⚽ <span>Football</span></button>
+ <button data-sport="Basketball">🏀 <span>Basketball</span></button>
+ <button data-sport="Tennis">🎾 <span>Tennis</span></button>
+ <button data-sport="All" data-status="live">〰 <span>LIVE</span></button>
+</nav>
+<main>
+ <section class="hero">
+  <div><p class="eyebrow">WELCOME TO THE HUB</p><h1>Game on.<br><em>Every moment counts.</em></h1>
+  <p>Fuata mechi, angalia odds na hifadhi machaguo yako sehemu moja.</p></div>
+  <div class="ball">⚽</div>
+ </section>
+ <div class="notice"><b>TAARIFA:</b> Akaunti, mechi, odds na bet slip zinafanya kazi. Kuweka dau la pesa, deposits na withdrawals vimezimwa hadi vibali na mifumo husika ikamilike.</div>
+ <section id="searchBox" class="searchbox hidden"><input id="searchInput" placeholder="Tafuta timu au ligi..."><button id="searchGo">Tafuta</button></section>
+ <section class="sectionhead"><div><p class="eyebrow">MATCH CENTRE</p><h2>Mechi zinazofuata</h2></div><button id="refresh" class="softbtn">↻ Refresh</button></section>
+ <div id="events" class="events"><div class="loading">Inapakia mechi...</div></div>
+</main>
+<aside id="slip" class="slip">
+ <div class="sliphead"><div><b>Bet slip</b><small id="slipCount">0 selections</small></div><button id="clearSlip" class="textbtn">Futa</button></div>
+ <div id="slipItems" class="slipitems"><p class="muted">Chagua odds kwenye mechi ili zijitokeze hapa.</p></div>
+ <div class="slipfoot"><div class="total"><span>Combined odds</span><b id="combined">1.00</b></div><button id="saveSlip" class="primary full">Hifadhi bet slip</button><small>Hakuna stake au malipo ya pesa yanayochakatwa.</small></div>
+</aside>
+<nav class="bottomnav"><a href="#">⌂<small>Home</small></a><a href="#events">⚽<small>Mechi</small></a><button id="slipOpen">▤<small>Bet slip</small><i id="slipBadge">0</i></button><button id="accountOpen">♙<small>Akaunti</small></button></nav>
+<div id="modal" class="modal hidden"><div class="modalcard"><button id="closeModal" class="close">×</button><div id="modalContent"></div></div></div>
+<script src="/app.js"></script>
+</body></html>
