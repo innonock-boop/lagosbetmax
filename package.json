@@ -1,15 +1,15 @@
 {
   "name": "lagosbetmax-platform",
-  "version": "1.0.0",
+  "version": "4.0.0",
   "private": true,
-  "description": "LagosBetMax sportsbook platform core (pre-licensing; no real-money wagering or payment processing)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js",
-    "admin": "node scripts/create-admin.js"
+    "dev": "node --watch server.js"
   },
-  "engines": { "node": "22.x" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^11.8.1",

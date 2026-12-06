@@ -1,254 +1,113 @@
 require("dotenv").config();
-const express = require("express");
-const helmet = require("helmet");
-const cors = require("cors");
-const rateLimit = require("express-rate-limit");
-const path = require("path");
-const fs = require("fs");
-const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
-const Database = require("better-sqlite3");
-
-const app = express();
-const PORT = Number(process.env.PORT || 3000);
-const JWT_SECRET = process.env.JWT_SECRET;
-if (!JWT_SECRET || JWT_SECRET.length < 32) {
-  console.error("Set JWT_SECRET in .env (at least 32 characters).");
-  process.exit(1);
-}
-const dataDir = path.join(__dirname, "data");
-fs.mkdirSync(dataDir, { recursive: true });
-const db = new Database(path.join(dataDir, "lagosbetmax.sqlite"));
-db.pragma("journal_mode = WAL");
-db.pragma("foreign_keys = ON");
-
-db.exec(`
-CREATE TABLE IF NOT EXISTS users (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- name TEXT NOT NULL,
- email TEXT NOT NULL UNIQUE,
- password_hash TEXT NOT NULL,
- role TEXT NOT NULL DEFAULT 'customer' CHECK(role IN ('customer','admin')),
- active INTEGER NOT NULL DEFAULT 1,
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+const express=require("express"),helmet=require("helmet"),cors=require("cors"),rateLimit=require("express-rate-limit"),bcrypt=require("bcryptjs"),jwt=require("jsonwebtoken"),Database=require("better-sqlite3"),path=require("path"),fs=require("fs");
+const app=express(),PORT=Number(process.env.PORT||3000),SECRET=process.env.JWT_SECRET||"";
+if(SECRET.length<32){console.error("Set JWT_SECRET (32+ characters).");process.exit(1)}
+app.use(helmet({contentSecurityPolicy:false}));app.use(cors());app.use(express.json({limit:"100kb"}));app.use(rateLimit({windowMs:900000,limit:300}));
+const dir=path.join(__dirname,"data");fs.mkdirSync(dir,{recursive:true});const db=new Database(path.join(dir,"lagosbetmax.sqlite"));db.pragma("journal_mode=WAL");db.pragma("foreign_keys=ON");
+db.exec(`CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,role TEXT DEFAULT 'user',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,sport TEXT,competition TEXT,home TEXT,away TEXT,starts_at TEXT,status TEXT DEFAULT 'upcoming',home_score INTEGER,away_score INTEGER,data_source TEXT DEFAULT 'sample',updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS markets(id INTEGER PRIMARY KEY,event_id INTEGER REFERENCES events(id) ON DELETE CASCADE,name TEXT,market_type TEXT,active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS selections(id INTEGER PRIMARY KEY,market_id INTEGER REFERENCES markets(id) ON DELETE CASCADE,label TEXT,odds REAL,active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS bets(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id),stake_tzs INTEGER,combined_odds REAL,potential_return_tzs INTEGER,state TEXT DEFAULT 'demo-recorded',created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS bet_items(id INTEGER PRIMARY KEY,bet_id INTEGER REFERENCES bets(id),event_name TEXT,market_name TEXT,selection_name TEXT,odds REAL);
+CREATE TABLE IF NOT EXISTS wallet_ledger(id INTEGER PRIMARY KEY,user_id INTEGER REFERENCES users(id),kind TEXT,amount_tzs INTEGER,reference TEXT,note TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS payment_transactions(
+ id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+ provider TEXT NOT NULL, provider_reference TEXT, client_reference TEXT NOT NULL UNIQUE,
+ transaction_type TEXT NOT NULL CHECK(transaction_type IN ('deposit','withdrawal')),
+ amount_tzs INTEGER NOT NULL CHECK(amount_tzs > 0), currency TEXT NOT NULL DEFAULT 'TZS',
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','processing','successful','failed','cancelled','reversed')),
+ idempotency_key TEXT NOT NULL UNIQUE, provider_payload TEXT, failure_reason TEXT,
+ created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS events (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- sport TEXT NOT NULL DEFAULT 'Football',
- country TEXT NOT NULL DEFAULT '',
- league TEXT NOT NULL DEFAULT '',
- home_team TEXT NOT NULL,
- away_team TEXT NOT NULL,
- kickoff TEXT NOT NULL,
- status TEXT NOT NULL DEFAULT 'upcoming' CHECK(status IN ('upcoming','live','finished','suspended')),
- featured INTEGER NOT NULL DEFAULT 0,
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE INDEX IF NOT EXISTS idx_payment_user_created ON payment_transactions(user_id,created_at);
+CREATE INDEX IF NOT EXISTS idx_payment_provider_ref ON payment_transactions(provider,provider_reference);
+CREATE TABLE IF NOT EXISTS payment_webhook_events(
+ id INTEGER PRIMARY KEY, provider TEXT NOT NULL, event_id TEXT NOT NULL,
+ received_at TEXT DEFAULT CURRENT_TIMESTAMP, processed_at TEXT,
+ processing_status TEXT NOT NULL DEFAULT 'received', UNIQUE(provider,event_id)
 );
-CREATE TABLE IF NOT EXISTS markets (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
- name TEXT NOT NULL,
- active INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE IF NOT EXISTS selections (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- market_id INTEGER NOT NULL REFERENCES markets(id) ON DELETE CASCADE,
- label TEXT NOT NULL,
- odds REAL NOT NULL CHECK(odds > 1.0),
- active INTEGER NOT NULL DEFAULT 1
-);
-CREATE TABLE IF NOT EXISTS betslips (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
- selections_json TEXT NOT NULL,
- combined_odds REAL NOT NULL,
- state TEXT NOT NULL DEFAULT 'saved' CHECK(state IN ('saved','voided')),
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_events_kickoff ON events(kickoff);
-CREATE INDEX IF NOT EXISTS idx_markets_event ON markets(event_id);
-CREATE INDEX IF NOT EXISTS idx_selections_market ON selections(market_id);
-`);
+CREATE TABLE IF NOT EXISTS wallet_accounts(
+ user_id INTEGER PRIMARY KEY REFERENCES users(id), currency TEXT NOT NULL DEFAULT 'TZS',
+ status TEXT NOT NULL DEFAULT 'locked', created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);`);
+if(!db.prepare("SELECT COUNT(*) n FROM users").get().n&&process.env.ADMIN_EMAIL&&process.env.ADMIN_PASSWORD){db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')").run("LagosBetMax Admin",process.env.ADMIN_EMAIL.toLowerCase(),bcrypt.hashSync(process.env.ADMIN_PASSWORD,12))}
 
-const countUsers = db.prepare("SELECT COUNT(*) AS n FROM users").get().n;
-if (countUsers === 0) {
-  const now = new Date();
-  const demoEvents = [
-    ["Football","England","Premier League","Newcastle United","Sunderland AFC",new Date(now.getTime()+86400000).toISOString(),"upcoming",1],
-    ["Football","England","Premier League","Everton FC","Fulham FC",new Date(now.getTime()+90000000).toISOString(),"upcoming",1],
-    ["Football","Italy","Serie A","Lazio Rome","Atalanta BC",new Date(now.getTime()+93600000).toISOString(),"upcoming",1],
-    ["Football","Spain","La Liga","Real Madrid","Sevilla FC",new Date(now.getTime()+172800000).toISOString(),"upcoming",1],
-    ["Football","Germany","Bundesliga","Bayern Munich","Borussia Dortmund",new Date(now.getTime()+176400000).toISOString(),"upcoming",1]
-  ];
-  const addEvent = db.prepare("INSERT INTO events(sport,country,league,home_team,away_team,kickoff,status,featured) VALUES(?,?,?,?,?,?,?,?)");
-  const addMarket = db.prepare("INSERT INTO markets(event_id,name) VALUES(?,?)");
-  const addSelection = db.prepare("INSERT INTO selections(market_id,label,odds) VALUES(?,?,?)");
-  const seed = db.transaction(() => {
-    for (const e of demoEvents) {
-      const info = addEvent.run(...e);
-      const m = addMarket.run(info.lastInsertRowid, "Match Result (1X2)");
-      [["1",2.05],["X",3.25],["2",3.60]].forEach(s => addSelection.run(m.lastInsertRowid, ...s));
-      const m2 = addMarket.run(info.lastInsertRowid, "Total Goals");
-      [["Over 1.5",1.35],["Over 2.5",1.95],["Under 2.5",1.85]].forEach(s => addSelection.run(m2.lastInsertRowid, ...s));
-      const m3 = addMarket.run(info.lastInsertRowid, "Both Teams To Score");
-      [["Yes",1.80],["No",1.95]].forEach(s => addSelection.run(m3.lastInsertRowid, ...s));
-    }
-  });
-  seed();
-}
+function auth(req,res,next){try{req.user=jwt.verify((req.headers.authorization||"").replace(/^Bearer\s+/i,""),SECRET);next()}catch{return res.status(401).json({error:"Please sign in again."})}}
+function admin(req,res,next){if(req.user.role!=="admin")return res.status(403).json({error:"Admin only"});next()}
+function token(u){return jwt.sign({sub:u.id,role:u.role,email:u.email},SECRET,{expiresIn:"12h"})}
+function shape(e){return {...e,markets:db.prepare("SELECT m.id,m.name,m.market_type,m.active FROM markets m WHERE event_id=?").all(e.id).map(m=>({...m,selections:db.prepare("SELECT id,label,odds,active FROM selections WHERE market_id=?").all(m.id)}))}}
+app.get("/api/health",(q,s)=>s.json({ok:true,version:"4.0.0",currency:"TZS",realMoneyEnabled:false,paymentIntegration:"anypay-adapter-awaiting-merchant-credentials",sportsDataConnected:!!process.env.SPORTS_API_BASE_URL}));
+app.get("/api/payments/status",auth,(q,s)=>s.json({currency:"TZS",providerConnected:false,depositsEnabled:false,withdrawalsEnabled:false,mode:"integration-pending",message:"Connect an approved payment provider and complete compliance checks before enabling real transactions."}));
+app.get("/api/payments/history",auth,(q,s)=>s.json({transactions:db.prepare("SELECT id,provider,client_reference,transaction_type,amount_tzs,currency,status,created_at,updated_at FROM payment_transactions WHERE user_id=? ORDER BY id DESC LIMIT 100").all(q.user.sub)}));
+app.get("/api/events",(q,s)=>s.json({events:db.prepare("SELECT * FROM events ORDER BY starts_at LIMIT 100").all().map(shape),updatedAt:new Date().toISOString(),liveDataConnected:false}));
+app.post("/api/auth/register",async(q,s)=>{const {name,email,password}=q.body||{};if(!name||!/^\S+@\S+\.\S+$/.test(email||"")||(password||"").length<10)return s.status(400).json({error:"Enter name, valid email and password (10+ characters)."});try{const id=db.prepare("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)").run(name.trim(),email.toLowerCase(),await bcrypt.hash(password,12)).lastInsertRowid;const u=db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(id);s.status(201).json({token:token(u),user:u})}catch{s.status(409).json({error:"Email already registered."})}});
+app.post("/api/auth/login",async(q,s)=>{const u=db.prepare("SELECT * FROM users WHERE email=?").get(String(q.body?.email||"").toLowerCase());if(!u||!await bcrypt.compare(String(q.body?.password||""),u.password_hash))return s.status(401).json({error:"Invalid email or password"});s.json({token:token(u),user:{id:u.id,name:u.name,email:u.email,role:u.role}})});
+app.get("/api/me",auth,(q,s)=>s.json({user:db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(q.user.sub)}));
+app.get("/api/wallet",auth,(q,s)=>{const rows=db.prepare("SELECT * FROM wallet_ledger WHERE user_id=? ORDER BY id DESC").all(q.user.sub);s.json({currency:"TZS",balanceTzs:rows.reduce((a,x)=>a+x.amount_tzs,0),realMoneyEnabled:false,ledger:rows})});
 
-function signToken(user) {
-  return jwt.sign({ id:user.id, role:user.role, email:user.email }, JWT_SECRET, { expiresIn:"12h" });
-}
-function auth(required=true) {
-  return (req,res,next) => {
-    const header = req.headers.authorization || "";
-    const token = header.startsWith("Bearer ") ? header.slice(7) : null;
-    if (!token) return required ? res.status(401).json({error:"Tafadhali ingia kwenye akaunti."}) : next();
-    try {
-      const payload = jwt.verify(token, JWT_SECRET);
-      const user = db.prepare("SELECT id,name,email,role,active FROM users WHERE id=?").get(payload.id);
-      if (!user || !user.active) return res.status(401).json({error:"Akaunti haipatikani."});
-      req.user = user; next();
-    } catch { return res.status(401).json({error:"Session imeisha. Ingia tena."}); }
-  };
-}
-function admin(req,res,next) {
-  if (!req.user || req.user.role !== "admin") return res.status(403).json({error:"Admin Mkuu pekee ndiye anayeruhusiwa."});
-  next();
-}
-const limiter = rateLimit({ windowMs:15*60*1000, limit:120, standardHeaders:true, legacyHeaders:false });
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: true }));
-app.use(express.json({limit:"200kb"}));
-app.use("/api", limiter);
+app.get("/api/bets/:id/ticket",auth,(q,s)=>{
+ const bet=db.prepare("SELECT id,user_id,stake_tzs,combined_odds,potential_return_tzs,actual_return_tzs,state,created_at FROM bets WHERE id=? AND user_id=?").get(Number(q.params.id),q.user.sub);
+ if(!bet)return s.status(404).json({error:"Ticket haijapatikana."});
+ const items=db.prepare("SELECT event_name,market_name,selection_name,odds FROM bet_items WHERE bet_id=?").all(bet.id);
+ const state=String(bet.state||"").toLowerCase();
+ const won=state==="won";
+ s.json({ticket:{...bet,items,status:won?"WON":state.toUpperCase(),isVerifiedWin:won,payoutTzs:won?Number(bet.actual_return_tzs||0):null}});
+});
+app.get("/api/bets",auth,(q,s)=>{
+ const bets=db.prepare("SELECT * FROM bets WHERE user_id=? ORDER BY id DESC LIMIT 100").all(q.user.sub);
+ s.json({bets:bets.map(b=>({...b,items:db.prepare("SELECT event_name,market_name,selection_name,odds FROM bet_items WHERE bet_id=?").all(b.id)}))});
+});
+app.post("/api/bets",auth,(q,s)=>s.status(503).json({error:"Wagering is not enabled until the required betting licence and approved operating controls are verified.",wageringEnabled:false}));
 
-app.get("/api/health", (req,res) => res.json({ok:true, service:"LagosBetMax", mode:"pre-licensing"}));
+app.post("/api/admin/events",auth,admin,(q,s)=>{const {sport="Football",competition,home,away,startsAt}=q.body||{};if(!competition||!home||!away||!startsAt)return s.status(400).json({error:"Missing event fields"});const id=db.prepare("INSERT INTO events(sport,competition,home,away,starts_at,data_source) VALUES(?,?,?,?,?,'admin')").run(sport,competition,home,away,new Date(startsAt).toISOString()).lastInsertRowid;s.status(201).json({id})});
+app.post("/api/admin/events/:id/markets",auth,admin,(q,s)=>{const {name,type,selections}=q.body||{};if(!name||!type||!Array.isArray(selections)||!selections.length)return s.status(400).json({error:"Invalid market"});const mid=db.prepare("INSERT INTO markets(event_id,name,market_type) VALUES(?,?,?)").run(Number(q.params.id),name,type).lastInsertRowid;const ins=db.prepare("INSERT INTO selections(market_id,label,odds) VALUES(?,?,?)");for(const x of selections){if(!x.label||!Number.isFinite(+x.odds)||+x.odds<=1)return s.status(400).json({error:"Invalid odds"});ins.run(mid,x.label,+x.odds)}s.status(201).json({marketId:mid})});
+app.all("/api/payments/*",(q,s)=>s.status(503).json({error:"Payment processing is not connected. No deposits or withdrawals can be accepted yet.",depositsEnabled:false,withdrawalsEnabled:false,providerAdapterReady:true}));
 
-app.post("/api/auth/register", (req,res) => {
-  const {name,email,password} = req.body || {};
-  if (!name || !email || !password || String(password).length < 10)
-    return res.status(400).json({error:"Jaza jina, barua pepe na password yenye angalau herufi 10."});
-  try {
-    const hash = bcrypt.hashSync(String(password), 12);
-    const info = db.prepare("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)")
-      .run(String(name).trim(),String(email).trim().toLowerCase(),hash);
-    const user = db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(info.lastInsertRowid);
-    res.status(201).json({token:signToken(user),user});
-  } catch (e) { res.status(409).json({error:"Barua pepe hii tayari imesajiliwa."}); }
+// Admin operations: role checked on every endpoint.
+app.get("/api/admin/users",auth,admin,(q,s)=>{
+ const rows=db.prepare("SELECT id,name,email,role,created_at FROM users ORDER BY id DESC LIMIT 250").all();
+ s.json({users:rows});
 });
-app.post("/api/auth/login", (req,res) => {
-  const {email,password} = req.body || {};
-  const user = db.prepare("SELECT * FROM users WHERE email=?").get(String(email||"").trim().toLowerCase());
-  if (!user || !user.active || !bcrypt.compareSync(String(password||""),user.password_hash))
-    return res.status(401).json({error:"Barua pepe au password si sahihi."});
-  const safe = {id:user.id,name:user.name,email:user.email,role:user.role};
-  res.json({token:signToken(safe),user:safe});
+app.get("/api/admin/transactions",auth,admin,(q,s)=>{
+ const rows=db.prepare("SELECT p.*,u.email FROM payment_transactions p JOIN users u ON u.id=p.user_id ORDER BY p.id DESC LIMIT 250").all();
+ s.json({transactions:rows});
 });
-app.get("/api/me", auth(), (req,res) => res.json({user:req.user}));
+app.get("/api/admin/events",auth,admin,(q,s)=>{
+ s.json({events:db.prepare("SELECT * FROM events ORDER BY starts_at LIMIT 300").all().map(shape)});
+});
+app.patch("/api/admin/events/:id",auth,admin,(q,s)=>{
+ const id=Number(q.params.id), old=db.prepare("SELECT * FROM events WHERE id=?").get(id);
+ if(!old)return s.status(404).json({error:"Event not found"});
+ const allowed=["sport","competition","home","away","starts_at","status","home_score","away_score"];
+ const patch={}; for(const k of allowed) if(q.body && Object.prototype.hasOwnProperty.call(q.body,k)) patch[k]=q.body[k];
+ if(!Object.keys(patch).length)return s.status(400).json({error:"No editable fields supplied"});
+ const sets=Object.keys(patch).map(k=>k+"=?").join(",");
+ db.prepare("UPDATE events SET "+sets+",updated_at=CURRENT_TIMESTAMP WHERE id=?").run(...Object.values(patch),id);
+ s.json({ok:true,event:db.prepare("SELECT * FROM events WHERE id=?").get(id)});
+});
+app.post("/api/admin/events/:id/result",auth,admin,(q,s)=>{
+ const id=Number(q.params.id), {homeScore,awayScore,status="finished"}=q.body||{};
+ if(!Number.isInteger(homeScore)||homeScore<0||!Number.isInteger(awayScore)||awayScore<0||!["finished","postponed","cancelled"].includes(status))return s.status(400).json({error:"Invalid result"});
+ db.prepare("UPDATE events SET home_score=?,away_score=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(homeScore,awayScore,status,id);
+ s.json({ok:true,message:"Result saved. Automatic settlement is not enabled; review settlement rules before paying winnings."});
+});
+app.patch("/api/admin/selections/:id",auth,admin,(q,s)=>{
+ const odds=Number(q.body?.odds),active=q.body?.active;
+ if((!Number.isFinite(odds)||odds<=1||odds>10000)&&typeof active!=="boolean")return s.status(400).json({error:"Supply valid odds or active status"});
+ const id=Number(q.params.id);
+ if(Number.isFinite(odds)&&odds>1&&odds<=10000)db.prepare("UPDATE selections SET odds=? WHERE id=?").run(odds,id);
+ if(typeof active==="boolean")db.prepare("UPDATE selections SET active=? WHERE id=?").run(active?1:0,id);
+ s.json({ok:true});
+});
+app.get("/api/admin/summary",auth,admin,(q,s)=>s.json({
+ users:db.prepare("SELECT COUNT(*) n FROM users").get().n,
+ events:db.prepare("SELECT COUNT(*) n FROM events").get().n,
+ markets:db.prepare("SELECT COUNT(*) n FROM markets").get().n,
+ pendingPayments:db.prepare("SELECT COUNT(*) n FROM payment_transactions WHERE status IN ('pending','processing')").get().n,
+ completedPayments:db.prepare("SELECT COUNT(*) n FROM payment_transactions WHERE status='successful'").get().n,
+ totalDepositsTzs:db.prepare("SELECT COALESCE(SUM(amount_tzs),0) n FROM payment_transactions WHERE transaction_type='deposit' AND status='successful'").get().n,
+ wageringEnabled:false,liveSportsDataConnected:false
+}));
 
-app.get("/api/events", (req,res) => {
-  const {sport,status,search} = req.query;
-  let sql = "SELECT * FROM events WHERE 1=1";
-  const args = [];
-  if (sport && sport !== "All") { sql += " AND sport=?"; args.push(sport); }
-  if (status && status !== "all") { sql += " AND status=?"; args.push(status); }
-  if (search) { sql += " AND (home_team LIKE ? OR away_team LIKE ? OR league LIKE ?)"; const q=`%${search}%`; args.push(q,q,q); }
-  sql += " ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END, kickoff ASC LIMIT 150";
-  const events = db.prepare(sql).all(...args).map(e => ({
-    ...e,
-    markets: db.prepare(`SELECT m.id,m.name,m.active,s.id AS selection_id,s.label,s.odds,s.active AS selection_active
-      FROM markets m LEFT JOIN selections s ON s.market_id=m.id
-      WHERE m.event_id=? ORDER BY m.id,s.id`).all(e.id)
-  }));
-  res.json({events});
-});
-app.get("/api/betslips", auth(), (req,res) => {
-  const slips = db.prepare("SELECT * FROM betslips WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id)
-    .map(s => ({...s,selections:JSON.parse(s.selections_json)}));
-  res.json({betslips:slips});
-});
-// Pre-licensing: customers can save selections as a private slip, but cannot stake money or place wagers.
-app.post("/api/betslips", auth(), (req,res) => {
-  const ids = Array.isArray(req.body.selectionIds) ? [...new Set(req.body.selectionIds.map(Number))] : [];
-  if (!ids.length || ids.length > 20) return res.status(400).json({error:"Chagua angalau selection moja (zisizidi 20)."});
-  const placeholders = ids.map(()=>"?").join(",");
-  const rows = db.prepare(`SELECT s.id,s.label,s.odds,m.name AS market,e.home_team,e.away_team,e.kickoff,e.status
-    FROM selections s JOIN markets m ON m.id=s.market_id JOIN events e ON e.id=m.event_id
-    WHERE s.id IN (${placeholders}) AND s.active=1 AND m.active=1 AND e.status IN ('upcoming','live')`).all(...ids);
-  if (rows.length !== ids.length) return res.status(400).json({error:"Baadhi ya odds zimebadilika au hazipatikani. Refresh mechi."});
-  const combined = rows.reduce((v,r)=>v*r.odds,1);
-  const info = db.prepare("INSERT INTO betslips(user_id,selections_json,combined_odds) VALUES(?,?,?)")
-    .run(req.user.id,JSON.stringify(rows),Number(combined.toFixed(2)));
-  res.status(201).json({message:"Bet slip imehifadhiwa. Kuweka dau la pesa halisi bado kumezimwa hadi leseni na mifumo husika iwe tayari.",id:info.lastInsertRowid,combinedOdds:Number(combined.toFixed(2))});
-});
-
-app.get("/api/admin/summary", auth(), admin, (req,res) => {
-  res.json({
-    users:db.prepare("SELECT COUNT(*) n FROM users WHERE role='customer'").get().n,
-    events:db.prepare("SELECT COUNT(*) n FROM events").get().n,
-    upcoming:db.prepare("SELECT COUNT(*) n FROM events WHERE status='upcoming'").get().n,
-    live:db.prepare("SELECT COUNT(*) n FROM events WHERE status='live'").get().n,
-    slips:db.prepare("SELECT COUNT(*) n FROM betslips").get().n
-  });
-});
-app.get("/api/admin/users", auth(), admin, (req,res) => {
-  res.json({users:db.prepare("SELECT id,name,email,role,active,created_at FROM users ORDER BY id DESC LIMIT 200").all()});
-});
-app.patch("/api/admin/users/:id", auth(), admin, (req,res) => {
-  const active = req.body.active ? 1 : 0;
-  db.prepare("UPDATE users SET active=? WHERE id=? AND role='customer'").run(active,Number(req.params.id));
-  res.json({ok:true});
-});
-app.post("/api/admin/events", auth(), admin, (req,res) => {
-  const {sport="Football",country="",league="",homeTeam,awayTeam,kickoff,status="upcoming",featured=false} = req.body || {};
-  if (!homeTeam || !awayTeam || !kickoff) return res.status(400).json({error:"Timu zote na muda wa mechi vinahitajika."});
-  const info = db.prepare("INSERT INTO events(sport,country,league,home_team,away_team,kickoff,status,featured) VALUES(?,?,?,?,?,?,?,?)")
-    .run(sport,country,league,homeTeam,awayTeam,new Date(kickoff).toISOString(),status,featured?1:0);
-  res.status(201).json({id:info.lastInsertRowid});
-});
-app.patch("/api/admin/events/:id", auth(), admin, (req,res) => {
-  const allowed = ["sport","country","league","home_team","away_team","kickoff","status","featured"];
-  const fields = Object.keys(req.body||{}).filter(k=>allowed.includes(k));
-  if (!fields.length) return res.status(400).json({error:"Hakuna mabadiliko yaliyotumwa."});
-  const values = fields.map(k=>k==="featured"?(req.body[k]?1:0):req.body[k]);
-  const sql = `UPDATE events SET ${fields.map(k=>`${k}=?`).join(",")} WHERE id=?`;
-  db.prepare(sql).run(...values,Number(req.params.id));
-  res.json({ok:true});
-});
-app.delete("/api/admin/events/:id", auth(), admin, (req,res) => {
-  db.prepare("DELETE FROM events WHERE id=?").run(Number(req.params.id));
-  res.json({ok:true});
-});
-app.post("/api/admin/events/:id/markets", auth(), admin, (req,res) => {
-  const {name,selections=[]} = req.body||{};
-  if (!name || !Array.isArray(selections) || !selections.length) return res.status(400).json({error:"Jina la soko na odds zinahitajika."});
-  const add = db.transaction(() => {
-    const m = db.prepare("INSERT INTO markets(event_id,name) VALUES(?,?)").run(Number(req.params.id),name);
-    const ins = db.prepare("INSERT INTO selections(market_id,label,odds) VALUES(?,?,?)");
-    for (const s of selections) {
-      if (!s.label || !Number.isFinite(Number(s.odds)) || Number(s.odds)<=1) throw new Error("Odds lazima ziwe zaidi ya 1.00.");
-      ins.run(m.lastInsertRowid,s.label,Number(s.odds));
-    }
-    return m.lastInsertRowid;
-  });
-  try { res.status(201).json({marketId:add()}); } catch(e) { res.status(400).json({error:e.message}); }
-});
-app.patch("/api/admin/selections/:id", auth(), admin, (req,res) => {
-  const {odds,active} = req.body||{};
-  if (odds !== undefined && (!Number.isFinite(Number(odds)) || Number(odds)<=1)) return res.status(400).json({error:"Odds lazima ziwe zaidi ya 1.00."});
-  db.prepare("UPDATE selections SET odds=COALESCE(?,odds), active=COALESCE(?,active) WHERE id=?")
-    .run(odds===undefined?null:Number(odds),active===undefined?null:(active?1:0),Number(req.params.id));
-  res.json({ok:true});
-});
-app.get("/api/admin/betslips", auth(), admin, (req,res) => {
-  res.json({betslips:db.prepare(`SELECT b.id,b.combined_odds,b.state,b.created_at,u.name,u.email
-    FROM betslips b JOIN users u ON u.id=b.user_id ORDER BY b.id DESC LIMIT 200`).all()});
-});
-
-app.get("/", (req,res) => res.sendFile(path.join(__dirname,"index.html")));
-app.get("/app.js", (req,res) => res.sendFile(path.join(__dirname,"app.js")));
-app.get("/styles.css", (req,res) => res.sendFile(path.join(__dirname,"styles.css")));
-app.get("/manifest.webmanifest", (req,res) => res.sendFile(path.join(__dirname,"manifest.webmanifest")));
-app.get("/sw.js", (req,res) => res.sendFile(path.join(__dirname,"sw.js")));
-app.listen(PORT,()=>console.log(`LagosBetMax running on port ${PORT}`));
+app.use(express.static(path.join(__dirname,"public")));app.get("*",(q,s)=>s.sendFile(path.join(__dirname,"public","index.html")));app.listen(PORT,()=>console.log("LagosBetMax v2 on "+PORT));

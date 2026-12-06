@@ -1,49 +1,47 @@
-# LagosBetMax Platform
+# LagosBetMax v4.0 — Business Platform Foundation
 
-A deployable sportsbook application core. This is not a static mockup: it includes a Node.js API, SQLite persistence, password-hashed accounts, role-based Admin Mkuu access, event/market/odds administration, customer bet-slip saving, and a responsive PWA-style frontend.
+Node.js/Express + SQLite sports betting platform foundation with customer registration/login, PWA-ready responsive front end, admin control centre, event/market management APIs, user and transaction reporting, wallet ledger schema, and AnyPay Tanzania adapter foundation.
 
-## Intentionally not included
-No deposits, withdrawals, wallet balances, stake-taking, real-money bet acceptance, payout or gambling settlement. Those must be integrated only after the required licences, legal review and approved payment/wagering providers are in place.
+## Deploy
+- Render Web Service: build `npm install`, start `npm start`.
+- Set `JWT_SECRET` to a random secret of at least 32 characters.
+- Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before first start to create the initial Admin Mkuu.
+- Attach a persistent disk at `/opt/render/project/src/data`.
+- Use Node 20+.
 
-## Requirements
-- Node.js 20+
-- A host that supports a persistent disk/volume (SQLite database is stored in `data/`)
-- HTTPS in production
+## Included
+- Customer site: `/`
+- Admin centre: `/admin.html`
+- Admin APIs: `/api/admin/*`
+- Payment adapter: `payments/providers/anypay.js`
+- Payment setup: `payments/ANYPAY_SETUP.md`
 
-## Run locally
-1. Copy `.env.example` to `.env`.
-2. Set `JWT_SECRET` to a random secret of 32+ characters.
-3. Set a strong `ADMIN_EMAIL` and `ADMIN_PASSWORD` (14+ characters).
-4. Install and initialise:
-   ```bash
-   npm install
-   npm run admin
-   npm start
-   ```
-5. Open `http://localhost:3000`.
+## Important integration status
+- The platform no longer seeds fictional fixtures. Admin/provider must supply real events and odds.
+- No live sports feed is included until a licensed data provider's API details are configured.
+- Wager placement and payouts remain unavailable until the applicable approvals and controls are in place. This is not represented as a live-money operator.
+- AnyPay adapter requires merchant credentials and provider-side approval. Do not commit secrets to Git.
+- Automatic settlement is not active. Admin result entry records results but does not calculate or pay winnings.
+- The admin centre is an initial operational dashboard, not a fully audited production control system.
 
-The first start creates sample fixture records so you can verify the system. Replace them with verified fixtures and odds from a licensed sports-data provider before public operation.
+Before public launch, complete security review, backups, monitoring, KYC/age checks, AML/fraud controls, responsible-gambling controls, reconciliation, settlement testing, payment-provider certification, and licensing approvals.
 
-## Admin access
-Run `npm run admin` after setting credentials. The Admin Mkuu account is the only account with administrative privileges by default. Do not share the admin credentials. User registration cannot assign the admin role.
+## Winning ticket and sharing
+- Ticket page: `/ticket.html?id=BET_ID` (customer must be signed in).
+- Ticket API: `GET /api/bets/:id/ticket`, restricted to the owner.
+- Ticket layout follows the supplied reference style, using LagosBetMax branding.
+- `SHARE YOUR WIN` uses the phone's native share sheet (WhatsApp can be selected); falls back to WhatsApp Web share link.
+- Sharing is enabled only when the stored bet state is `won`. No mock winning amount is fabricated.
+- The current platform does not yet implement settlement, so genuine WON tickets will appear only after settlement is implemented and a bet is verified as won.
 
-## API overview
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `GET /api/events`
-- `POST /api/betslips` (saves selections only; no stake or wager)
-- `GET /api/admin/summary` (admin)
-- `POST /api/admin/events` (admin)
-- `PATCH /api/admin/events/:id` (admin)
-- `DELETE /api/admin/events/:id` (admin)
-- `POST /api/admin/events/:id/markets` (admin)
-- `PATCH /api/admin/selections/:id` (admin)
-- `GET /api/admin/users` (admin)
 
-## Production checklist
-- Deploy to a Node.js host with persistent storage; a static-only host such as a basic static site deployment is insufficient for this backend.
-- Configure HTTPS, backups, monitoring, rate limits and secure environment variables.
-- Add a real sports-data provider adapter and validate data rights, schedules and odds freshness.
-- Complete licensing and legal review before enabling any real-money functionality.
-- Integrate only approved payment and wagering providers after authorisation.
-- Arrange independent security testing and operational support.
+## v6 Winning ticket design
+Updated the ticket page to match the user's supplied reference layout: LagosBetMax green header and sports navigation, trophy/congratulations banner, multibet count, odds/stake/potential winnings/payout panel, optional bonus/tax rows only when real stored values exist, individual selections, green win status, two share actions (native share and direct WhatsApp). No bookmaker brand assets or name are copied. Sharing is only enabled for verified WON state.
+
+## v7 App installation
+- Added a visible LagosBetMax App installation section on the home page.
+- Android/desktop: uses the browser's native `beforeinstallprompt` when available.
+- iPhone: shows Add to Home Screen instructions for Safari.
+- Added 192px, 512px, and Apple touch PNG icons and updated the PWA manifest/service worker cache.
+- This creates an installable PWA. It does not create an Android APK or an iOS App Store package; those require a separate native build and store review.
+- PWA installation requires HTTPS (for example, after deploying to Render with TLS).
