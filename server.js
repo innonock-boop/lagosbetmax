@@ -246,6 +246,9 @@ app.get("/api/admin/betslips", auth(), admin, (req,res) => {
     FROM betslips b JOIN users u ON u.id=b.user_id ORDER BY b.id DESC LIMIT 200`).all()});
 });
 
-app.use(express.static(path.join(__dirname,"public")));
-app.get("*",(req,res)=>res.sendFile(path.join(__dirname,"public","index.html")));
+app.get("/", (req,res) => res.sendFile(path.join(__dirname,"index.html")));
+app.get("/app.js", (req,res) => res.sendFile(path.join(__dirname,"app.js")));
+app.get("/styles.css", (req,res) => res.sendFile(path.join(__dirname,"styles.css")));
+app.get("/manifest.webmanifest", (req,res) => res.sendFile(path.join(__dirname,"manifest.webmanifest")));
+app.get("/sw.js", (req,res) => res.sendFile(path.join(__dirname,"sw.js")));
 app.listen(PORT,()=>console.log(`LagosBetMax running on port ${PORT}`));
