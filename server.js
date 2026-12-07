@@ -43,7 +43,21 @@ function shape(e){return {...e,markets:db.prepare("SELECT m.id,m.name,m.market_t
 app.get("/api/health",(q,s)=>s.json({ok:true,version:"4.0.0",currency:"TZS",realMoneyEnabled:false,paymentIntegration:"anypay-adapter-awaiting-merchant-credentials",sportsDataConnected:!!process.env.SPORTS_API_BASE_URL}));
 app.get("/api/payments/status",auth,(q,s)=>s.json({currency:"TZS",providerConnected:false,depositsEnabled:false,withdrawalsEnabled:false,mode:"integration-pending",message:"Connect an approved payment provider and complete compliance checks before enabling real transactions."}));
 app.get("/api/payments/history",auth,(q,s)=>s.json({transactions:db.prepare("SELECT id,provider,client_reference,transaction_type,amount_tzs,currency,status,created_at,updated_at FROM payment_transactions WHERE user_id=? ORDER BY id DESC LIMIT 100").all(q.user.sub)}));
-app.get("/api/events",(q,s)=>s.json({events:db.prepare("SELECT * FROM events ORDER BY starts_at LIMIT 100").all().map(shape),updatedAt:new Date().toISOString(),liveDataConnected:false}));
+let footballDataCache={at:0,events:[]};
+app.get("/api/events",async(q,s)=>{
+ const apiToken=process.env.FOOTBALL_DATA_API_TOKEN;
+ if(!apiToken)return s.json({events:db.prepare("SELECT * FROM events ORDER BY starts_at LIMIT 100").all().map(shape),updatedAt:new Date().toISOString(),liveDataConnected:false,providerConfigured:false,message:"Football data API token is not configured."});
+ if(Date.now()-footballDataCache.at<60000)return s.json({events:footballDataCache.events,updatedAt:new Date(footballDataCache.at).toISOString(),liveDataConnected:true,provider:"football-data.org",oddsAvailable:false});
+ try{
+  const from=new Date().toISOString().slice(0,10),to=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
+  const response=await fetch("https://api.football-data.org/v4/matches?dateFrom="+from+"&dateTo="+to,{headers:{"X-Auth-Token":apiToken},signal:AbortSignal.timeout(12000)});
+  if(!response.ok){const detail=await response.text();console.error("football-data.org API",response.status,detail.slice(0,500));return s.status(response.status===429?503:502).json({error:response.status===403?"API plan does not allow this competition or resource.":response.status===429?"Sports data rate limit reached. Please retry later.":"Sports data provider request failed.",providerStatus:response.status,events:footballDataCache.events});}
+  const payload=await response.json();
+  const matches=(payload.matches||[]).map(m=>({id:m.id,sport:"Football",competition:m.competition?.name||"Football",home:m.homeTeam?.name||"Home",away:m.awayTeam?.name||"Away",starts_at:m.utcDate,status:["SCHEDULED","TIMED"].includes(m.status)?"upcoming":m.status==="LIVE"||m.status==="IN_PLAY"||m.status==="PAUSED"?"live":m.status==="FINISHED"?"finished":String(m.status||"scheduled").toLowerCase(),home_score:m.score?.fullTime?.home??null,away_score:m.score?.fullTime?.away??null,data_source:"football-data.org",markets:[]}));
+  footballDataCache={at:Date.now(),events:matches};
+  return s.json({events:matches,updatedAt:new Date().toISOString(),liveDataConnected:true,provider:"football-data.org",oddsAvailable:false,range:{from,to}});
+ }catch(err){console.error("Sports data fetch failed:",err.message);return s.status(502).json({error:"Could not reach football-data.org. Please retry.",events:footballDataCache.events});}
+});
 app.post("/api/auth/register",async(q,s)=>{const {name,email,password}=q.body||{};if(!name||!/^\S+@\S+\.\S+$/.test(email||"")||(password||"").length<10)return s.status(400).json({error:"Enter name, valid email and password (10+ characters)."});try{const id=db.prepare("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)").run(name.trim(),email.toLowerCase(),await bcrypt.hash(password,12)).lastInsertRowid;const u=db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(id);s.status(201).json({token:token(u),user:u})}catch{s.status(409).json({error:"Email already registered."})}});
 app.post("/api/auth/login",async(q,s)=>{const u=db.prepare("SELECT * FROM users WHERE email=?").get(String(q.body?.email||"").toLowerCase());if(!u||!await bcrypt.compare(String(q.body?.password||""),u.password_hash))return s.status(401).json({error:"Invalid email or password"});s.json({token:token(u),user:{id:u.id,name:u.name,email:u.email,role:u.role}})});
 app.get("/api/me",auth,(q,s)=>s.json({user:db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(q.user.sub)}));
