@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS wallet_accounts(
  user_id INTEGER PRIMARY KEY REFERENCES users(id), currency TEXT NOT NULL DEFAULT 'TZS',
  status TEXT NOT NULL DEFAULT 'locked', created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );`);
+// Safe additive migration for ticket settlement fields.
+if(!db.prepare("PRAGMA table_info(bets)").all().some(x=>x.name==="actual_return_tzs"))db.exec("ALTER TABLE bets ADD COLUMN actual_return_tzs INTEGER");
+
 if(!db.prepare("SELECT COUNT(*) n FROM users").get().n&&process.env.ADMIN_EMAIL&&process.env.ADMIN_PASSWORD){db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')").run("LagosBetMax Admin",process.env.ADMIN_EMAIL.toLowerCase(),bcrypt.hashSync(process.env.ADMIN_PASSWORD,12))}
 
 function auth(req,res,next){try{req.user=jwt.verify((req.headers.authorization||"").replace(/^Bearer\s+/i,""),SECRET);next()}catch{return res.status(401).json({error:"Please sign in again."})}}
@@ -58,7 +61,36 @@ app.get("/api/bets",auth,(q,s)=>{
  const bets=db.prepare("SELECT * FROM bets WHERE user_id=? ORDER BY id DESC LIMIT 100").all(q.user.sub);
  s.json({bets:bets.map(b=>({...b,items:db.prepare("SELECT event_name,market_name,selection_name,odds FROM bet_items WHERE bet_id=?").all(b.id)}))});
 });
-app.post("/api/bets",auth,(q,s)=>s.status(503).json({error:"Wagering is not enabled until the required betting licence and approved operating controls are verified.",wageringEnabled:false}));
+app.post("/api/bets",auth,(q,s)=>{
+ const stake=Number(q.body?.stakeTzs), items=q.body?.items;
+ if(!Number.isSafeInteger(stake)||stake<100||stake>100000000)return s.status(400).json({error:"Stake must be between TZS 100 and TZS 100,000,000."});
+ if(!Array.isArray(items)||items.length<1||items.length>30)return s.status(400).json({error:"Choose between 1 and 30 selections."});
+ if(process.env.REAL_MONEY_BETTING_ENABLED!=="true")return s.status(503).json({error:"Real-money wagering is currently closed.",wageringEnabled:false});
+ const ids=items.map(x=>Number(x.selectionId));
+ if(ids.some(x=>!Number.isSafeInteger(x)||x<=0)||new Set(ids).size!==ids.length)return s.status(400).json({error:"Invalid or duplicate selections."});
+ const rows=ids.map(id=>db.prepare("SELECT s.id,s.label,s.odds,s.active selection_active,m.id market_id,m.name market_name,m.active market_active,e.id event_id,e.home,e.away,e.starts_at,e.status event_status FROM selections s JOIN markets m ON m.id=s.market_id JOIN events e ON e.id=m.event_id WHERE s.id=?").get(id));
+ if(rows.some(x=>!x))return s.status(400).json({error:"One or more selections no longer exist."});
+ if(rows.some(x=>!x.selection_active||!x.market_active||x.event_status!=="upcoming"||!Number.isFinite(Date.parse(x.starts_at))||Date.parse(x.starts_at)<=Date.now()))return s.status(409).json({error:"A selection is inactive or its event has started. Refresh the matches and try again."});
+ if(new Set(rows.map(x=>x.event_id)).size!==rows.length)return s.status(400).json({error:"Choose only one selection per event."});
+ const wallet=db.prepare("SELECT status FROM wallet_accounts WHERE user_id=?").get(q.user.sub);
+ if(!wallet||wallet.status!=="active")return s.status(403).json({error:"Your wallet is not enabled for real-money wagering."});
+ const balance=db.prepare("SELECT COALESCE(SUM(amount_tzs),0) balance FROM wallet_ledger WHERE user_id=?").get(q.user.sub).balance;
+ if(balance<stake)return s.status(400).json({error:"Insufficient wallet balance.",balanceTzs:balance});
+ const combined=rows.reduce((a,x)=>a*Number(x.odds),1);
+ if(!Number.isFinite(combined)||combined>100000000)return s.status(400).json({error:"Combined odds are outside the permitted limit."});
+ const potential=Math.floor(stake*combined);
+ try{
+  const create=db.transaction(()=>{
+   const betId=db.prepare("INSERT INTO bets(user_id,stake_tzs,combined_odds,potential_return_tzs,state) VALUES(?,?,?,?, 'pending')").run(q.user.sub,stake,combined,potential).lastInsertRowid;
+   const add=db.prepare("INSERT INTO bet_items(bet_id,event_name,market_name,selection_name,odds) VALUES(?,?,?,?,?)");
+   for(const x of rows)add.run(betId,x.home+" vs "+x.away,x.market_name,x.label,x.odds);
+   db.prepare("INSERT INTO wallet_ledger(user_id,kind,amount_tzs,reference,note) VALUES(?,'bet_stake',?,?,?)").run(q.user.sub,-stake,"BET-"+betId,"Stake reserved for bet "+betId);
+   return betId;
+  });
+  const betId=create();
+  return s.status(201).json({ok:true,betId,stakeTzs:stake,combinedOdds:combined,potentialReturnTzs:potential,state:"pending"});
+ }catch(err){console.error("Bet placement failed:",err);return s.status(500).json({error:"Could not place bet. Please try again."})}
+});
 
 app.post("/api/admin/events",auth,admin,(q,s)=>{const {sport="Football",competition,home,away,startsAt}=q.body||{};if(!competition||!home||!away||!startsAt)return s.status(400).json({error:"Missing event fields"});const id=db.prepare("INSERT INTO events(sport,competition,home,away,starts_at,data_source) VALUES(?,?,?,?,?,'admin')").run(sport,competition,home,away,new Date(startsAt).toISOString()).lastInsertRowid;s.status(201).json({id})});
 app.post("/api/admin/events/:id/markets",auth,admin,(q,s)=>{const {name,type,selections}=q.body||{};if(!name||!type||!Array.isArray(selections)||!selections.length)return s.status(400).json({error:"Invalid market"});const mid=db.prepare("INSERT INTO markets(event_id,name,market_type) VALUES(?,?,?)").run(Number(q.params.id),name,type).lastInsertRowid;const ins=db.prepare("INSERT INTO selections(market_id,label,odds) VALUES(?,?,?)");for(const x of selections){if(!x.label||!Number.isFinite(+x.odds)||+x.odds<=1)return s.status(400).json({error:"Invalid odds"});ins.run(mid,x.label,+x.odds)}s.status(201).json({marketId:mid})});
