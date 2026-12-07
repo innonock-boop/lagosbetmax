@@ -75,7 +75,17 @@ app.get("/api/events",async(q,s)=>{
   return s.json({events:matches,updatedAt:new Date().toISOString(),liveDataConnected:true,provider:"football-data.org",oddsAvailable:false,range:{from,to}});
  }catch(err){console.error("Sports data fetch failed:",err.message);return s.status(502).json({error:"Could not reach football-data.org. Please retry.",events:footballDataCache.events});}
 });
-app.post("/api/auth/register",async(q,s)=>{const {name,email,password}=q.body||{};if(!name||!/^\S+@\S+\.\S+$/.test(email||"")||(password||"").length<10)return s.status(400).json({error:"Enter name, valid email and password (10+ characters)."});try{const id=db.prepare("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)").run(name.trim(),email.toLowerCase(),await bcrypt.hash(password,12)).lastInsertRowid;const u=db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(id);s.status(201).json({token:token(u),user:u})}catch{s.status(409).json({error:"Email already registered."})}});
+app.post("/api/auth/register",async(q,s)=>{
+ const {name,phone,pin}=q.body||{};
+ const cleanPhone=String(phone||"").replace(/[\\s-]/g,"");
+ if(!name||!/^\\+?[0-9]{9,15}$/.test(cleanPhone)||!/^\\d{4}$/.test(String(pin||"")))return s.status(400).json({error:"Weka jina, namba sahihi ya simu na PIN ya tarakimu 4."});
+ try{
+  const email=cleanPhone.replace(/^\\+/,"")+"@phone.lagosbetmax.invalid";
+  const id=db.prepare("INSERT INTO users(name,email,phone,password_hash) VALUES(?,?,?,?)").run(name.trim(),email,cleanPhone,await bcrypt.hash(String(pin),12)).lastInsertRowid;
+  const u=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(id);
+  s.status(201).json({token:token(u),user:u});
+ }catch{ s.status(409).json({error:"Namba hii ya simu tayari imesajiliwa."}); }
+});
 app.post("/api/auth/login",async(q,s)=>{
  const identity=String(q.body?.phone||q.body?.email||"").trim().toLowerCase();
  const cleanPhone=identity.replace(/[\\s-]/g,"");
