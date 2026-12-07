@@ -53,7 +53,21 @@ app.get("/api/events",async(q,s)=>{
   const response=await fetch("https://api.football-data.org/v4/matches?dateFrom="+from+"&dateTo="+to,{headers:{"X-Auth-Token":apiToken},signal:AbortSignal.timeout(12000)});
   if(!response.ok){const detail=await response.text();console.error("football-data.org API",response.status,detail.slice(0,500));return s.status(response.status===429?503:502).json({error:response.status===403?"API plan does not allow this competition or resource.":response.status===429?"Sports data rate limit reached. Please retry later.":"Sports data provider request failed.",providerStatus:response.status,events:footballDataCache.events});}
   const payload=await response.json();
-  const matches=(payload.matches||[]).map(m=>({id:m.id,sport:"Football",competition:m.competition?.name||"Football",home:m.homeTeam?.name||"Home",away:m.awayTeam?.name||"Away",starts_at:m.utcDate,status:["SCHEDULED","TIMED"].includes(m.status)?"upcoming":m.status==="LIVE"||m.status==="IN_PLAY"||m.status==="PAUSED"?"live":m.status==="FINISHED"?"finished":String(m.status||"scheduled").toLowerCase(),home_score:m.score?.fullTime?.home??null,away_score:m.score?.fullTime?.away??null,data_source:"football-data.org",markets:[]}));
+  const demoMarkets=(eventId)=>{const defs=[
+  ["1X2","1x2",[["Home Win",2.25],["Draw",3.20],["Away Win",3.10]]],
+  ["Double Chance","double_chance",[["1X",1.35],["12",1.30],["X2",1.55]]],
+  ["Both Teams To Score","btts",[["Yes",1.85],["No",1.90]]],
+  ["Total Goals Over/Under 2.5","totals",[["Over 2.5",1.95],["Under 2.5",1.85]]],
+  ["Correct Score","correct_score",[["1-0",7.50],["2-0",9.00],["2-1",8.50],["1-1",6.50],["0-0",8.00],["0-1",9.00],["1-2",11.00],["0-2",13.00],["2-2",14.00],["Other",18.00]]],
+  ["Total Cards","cards",[["Over 3.5",1.85],["Under 3.5",1.90],["Over 4.5",2.35],["Under 4.5",1.55]]],
+  ["Corners Total","corners",[["Over 8.5",1.90],["Under 8.5",1.85],["Over 9.5",2.10],["Under 9.5",1.70]]],
+  ["Half Time Result","half_time",[["Home",2.80],["Draw",2.00],["Away",3.60]]],
+  ["Half Time / Full Time","ht_ft",[["Home / Home",3.60],["Draw / Home",5.50],["Draw / Draw",4.50],["Away / Away",5.00]]],
+  ["Team To Score First","first_goal",[["Home",1.85],["No Goal",9.00],["Away",2.10]]],
+  ["Win To Nil","win_to_nil",[["Home Yes",3.40],["Away Yes",4.20],["Neither",1.65]]],
+  ["Total Goals Odd / Even","odd_even",[["Odd",1.90],["Even",1.90]]]
+];return defs.map((d,i)=>({id:-(Number(eventId)*100+i+1),name:d[0],market_type:d[1],active:1,selections:d[2].map((x,j)=>({id:-(Number(eventId)*1000+i*20+j+1),label:x[0],odds:x[1],active:1}))}));};
+  const matches=(payload.matches||[]).map(m=>({id:m.id,sport:"Football",competition:m.competition?.name||"Football",home:m.homeTeam?.name||"Home",away:m.awayTeam?.name||"Away",starts_at:m.utcDate,status:["SCHEDULED","TIMED"].includes(m.status)?"upcoming":m.status==="LIVE"||m.status==="IN_PLAY"||m.status==="PAUSED"?"live":m.status==="FINISHED"?"finished":String(m.status||"scheduled").toLowerCase(),home_score:m.score?.fullTime?.home??null,away_score:m.score?.fullTime?.away??null,data_source:"football-data.org",odds_mode:"demo",markets:demoMarkets(m.id)}));
   footballDataCache={at:Date.now(),events:matches};
   return s.json({events:matches,updatedAt:new Date().toISOString(),liveDataConnected:true,provider:"football-data.org",oddsAvailable:false,range:{from,to}});
  }catch(err){console.error("Sports data fetch failed:",err.message);return s.status(502).json({error:"Could not reach football-data.org. Please retry.",events:footballDataCache.events});}
