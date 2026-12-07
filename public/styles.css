@@ -19,3 +19,28 @@ body{font-size:14px}
 .market-tabs button{font-size:10px;padding:10px 13px}
 .notice{font-size:10px}
 @media(max-width:600px){.brand-word{font-size:20px}.hero-copy h1{font-size:29px}.market-title{font-size:11px}.odd{min-height:68px}.odd b{font-size:16px}.team{font-size:11px}.bottom-nav button{font-size:8px}}
+
+.casino-panel{margin:20px 0 35px;padding:16px;background:#101a32;border:1px solid #293a59;border-radius:18px}
+.casino-warning{padding:10px 12px;margin:10px 0 15px;border:1px solid #65552a;background:#2b2617;color:#ffe5a0;border-radius:10px;font-size:11px}
+.casino-tabs{display:flex;gap:7px;overflow:auto;margin:12px 0;padding-bottom:5px}
+.casino-tabs button{flex:0 0 auto;padding:11px 13px;border:1px solid #30415f;border-radius:12px;background:#0b1428;color:#dce5f4;font-weight:900;font-size:11px}
+.casino-tabs button.active{background:var(--lime);color:#111a08;border-color:var(--lime)}
+.casino-game{padding:14px;background:#0b1428;border:1px solid #263858;border-radius:14px;text-align:center}
+.casino-balance{display:flex;justify-content:space-between;gap:8px;align-items:center;color:#9cabc2;font-size:11px;margin-bottom:15px}
+.casino-balance b{color:var(--lime);font-size:17px}
+.casino-stake{display:flex;justify-content:center;align-items:center;gap:10px;color:#9cabc2;font-size:12px;margin:12px 0}
+.casino-stake input,.casino-game select{width:110px;padding:10px;border:1px solid #31415f;border-radius:9px;background:#111d34;color:white}
+.aviator-screen{height:180px;border-radius:14px;background:radial-gradient(ellipse at 50% 100%,#254c3a,#101c35 65%);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;margin:12px 0}
+.aviator-screen .plane{font-size:44px;color:var(--lime)}
+#aviatorMultiplier{font-size:35px;font-weight:1000;color:var(--lime)}
+#aviatorStatus{font-size:10px;letter-spacing:2px;color:#b8c6dc}
+.casino-action{width:100%;margin:12px 0;padding:14px;background:var(--lime);border:0;border-radius:12px;color:#111a08;font-weight:1000}
+.casino-instructions{font-size:12px;color:#b3c1d5;margin:14px 0}
+.mines-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:280px;margin:15px auto}
+.mine-tile{height:66px;border:1px solid #324766;border-radius:12px;background:#172744;color:white;font-size:23px}
+.mine-tile:disabled{opacity:1}
+.plinko-board{padding:30px 8px;background:radial-gradient(ellipse,#183454,#0c172b);border-radius:14px;font-size:27px;margin:12px 0}
+.plinko-board div{margin-top:20px;font-size:12px;color:var(--lime);word-spacing:5px}
+.roulette-wheel{font-size:78px;margin:15px}
+#casinoResult{min-height:22px;margin:12px 0;color:var(--lime);font-size:13px;font-weight:800}
+@media(max-width:600px){.casino-panel{padding:12px}.casino-game{padding:10px}.casino-tabs button{font-size:10px;padding:10px}}
