@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS wallet_accounts(
  user_id INTEGER PRIMARY KEY REFERENCES users(id), currency TEXT NOT NULL DEFAULT 'TZS',
  status TEXT NOT NULL DEFAULT 'locked', created_at TEXT DEFAULT CURRENT_TIMESTAMP
 );`);
+// Safe additive migrations for customer phone sign-in.
+if(!db.prepare("PRAGMA table_info(users)").all().some(x=>x.name==="phone"))db.exec("ALTER TABLE users ADD COLUMN phone TEXT");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL");
 // Safe additive migration for ticket settlement fields.
 if(!db.prepare("PRAGMA table_info(bets)").all().some(x=>x.name==="actual_return_tzs"))db.exec("ALTER TABLE bets ADD COLUMN actual_return_tzs INTEGER");
 
@@ -73,7 +76,14 @@ app.get("/api/events",async(q,s)=>{
  }catch(err){console.error("Sports data fetch failed:",err.message);return s.status(502).json({error:"Could not reach football-data.org. Please retry.",events:footballDataCache.events});}
 });
 app.post("/api/auth/register",async(q,s)=>{const {name,email,password}=q.body||{};if(!name||!/^\S+@\S+\.\S+$/.test(email||"")||(password||"").length<10)return s.status(400).json({error:"Enter name, valid email and password (10+ characters)."});try{const id=db.prepare("INSERT INTO users(name,email,password_hash) VALUES(?,?,?)").run(name.trim(),email.toLowerCase(),await bcrypt.hash(password,12)).lastInsertRowid;const u=db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(id);s.status(201).json({token:token(u),user:u})}catch{s.status(409).json({error:"Email already registered."})}});
-app.post("/api/auth/login",async(q,s)=>{const u=db.prepare("SELECT * FROM users WHERE email=?").get(String(q.body?.email||"").toLowerCase());if(!u||!await bcrypt.compare(String(q.body?.password||""),u.password_hash))return s.status(401).json({error:"Invalid email or password"});s.json({token:token(u),user:{id:u.id,name:u.name,email:u.email,role:u.role}})});
+app.post("/api/auth/login",async(q,s)=>{
+ const identity=String(q.body?.phone||q.body?.email||"").trim().toLowerCase();
+ const cleanPhone=identity.replace(/[\\s-]/g,"");
+ const u=db.prepare("SELECT * FROM users WHERE phone=? OR email=?").get(cleanPhone,identity);
+ const credential=String(q.body?.pin||q.body?.password||"");
+ if(!u||!await bcrypt.compare(credential,u.password_hash))return s.status(401).json({error:"Namba ya simu au PIN si sahihi."});
+ s.json({token:token(u),user:{id:u.id,name:u.name,email:u.email,phone:u.phone,role:u.role}});
+});
 app.get("/api/me",auth,(q,s)=>s.json({user:db.prepare("SELECT id,name,email,role FROM users WHERE id=?").get(q.user.sub)}));
 app.get("/api/wallet",auth,(q,s)=>{const rows=db.prepare("SELECT * FROM wallet_ledger WHERE user_id=? ORDER BY id DESC").all(q.user.sub);s.json({currency:"TZS",balanceTzs:rows.reduce((a,x)=>a+x.amount_tzs,0),realMoneyEnabled:false,ledger:rows})});
 
