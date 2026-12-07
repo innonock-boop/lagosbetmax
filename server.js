@@ -109,6 +109,23 @@ app.get("/api/bets",auth,(q,s)=>{
  const bets=db.prepare("SELECT * FROM bets WHERE user_id=? ORDER BY id DESC LIMIT 100").all(q.user.sub);
  s.json({bets:bets.map(b=>({...b,items:db.prepare("SELECT event_name,market_name,selection_name,odds FROM bet_items WHERE bet_id=?").all(b.id)}))});
 });
+app.post("/api/demo-bets",auth,(q,s)=>{
+ const stake=Number(q.body?.stakeTzs),items=q.body?.items;
+ if(!Number.isSafeInteger(stake)||stake<100||stake>100000000)return s.status(400).json({error:"Stake ya majaribio iwe kati ya TZS 100 na 100,000,000."});
+ if(!Array.isArray(items)||items.length<1||items.length>30)return s.status(400).json({error:"Chagua angalau odds moja na zisizidi 30."});
+ if(items.some(x=>!x||!x.event||!x.market||!x.label||!Number.isFinite(Number(x.odds))||Number(x.odds)<=1||Number(x.odds)>10000))return s.status(400).json({error:"Kuna selection yenye taarifa au odds zisizo sahihi."});
+ const combined=items.reduce((a,x)=>a*Number(x.odds),1);
+ if(!Number.isFinite(combined)||combined>100000000)return s.status(400).json({error:"Jumla ya odds imezidi kiwango."});
+ try{
+  const create=db.transaction(()=>{
+   const id=db.prepare("INSERT INTO bets(user_id,stake_tzs,combined_odds,potential_return_tzs,state) VALUES(?,?,?,?, 'demo-recorded')").run(q.user.sub,stake,combined,Math.floor(stake*combined)).lastInsertRowid;
+   const add=db.prepare("INSERT INTO bet_items(bet_id,event_name,market_name,selection_name,odds) VALUES(?,?,?,?,?)");
+   for(const x of items)add.run(id,String(x.event).slice(0,180),String(x.market).slice(0,100),String(x.label).slice(0,80),Number(x.odds));
+   return id;
+  });
+  const betId=create();return s.status(201).json({ok:true,betId,state:"demo-recorded",potentialReturnTzs:Math.floor(stake*combined)});
+ }catch(err){console.error("Demo ticket save failed:",err);return s.status(500).json({error:"Imeshindikana kuhifadhi tiketi ya majaribio."})}
+});
 app.post("/api/bets",auth,(q,s)=>{
  const stake=Number(q.body?.stakeTzs), items=q.body?.items;
  if(!Number.isSafeInteger(stake)||stake<100||stake>100000000)return s.status(400).json({error:"Stake must be between TZS 100 and TZS 100,000,000."});
