@@ -44,3 +44,9 @@ body{font-size:14px}
 .roulette-wheel{font-size:78px;margin:15px}
 #casinoResult{min-height:22px;margin:12px 0;color:var(--lime);font-size:13px;font-weight:800}
 @media(max-width:600px){.casino-panel{padding:12px}.casino-game{padding:10px}.casino-tabs button{font-size:10px;padding:10px}}
+
+/* Bottom navigation and expandable betslip */
+.bottom-nav button{cursor:pointer;min-width:0}
+.slip-bar{transition:transform .2s ease,box-shadow .2s ease}
+.slip-bar.expanded{bottom:104px;z-index:30;box-shadow:0 12px 45px #000b;outline:2px solid var(--lime)}
+@media(max-width:600px){.slip-bar.expanded{bottom:98px;left:2%;right:2%;padding:14px;grid-template-columns:1fr 1fr}.slip-bar.expanded>div:nth-child(2){white-space:normal;max-height:76px;overflow:auto}.slip-bar.expanded label{grid-column:1}.slip-bar.expanded button{grid-column:2;grid-row:3}.slip-bar.expanded>b{grid-column:2;grid-row:2}}
