@@ -20,6 +20,19 @@ function buildVirtualFixtures(){
    mk("Total Cards 3.5","cards",[["Over 3.5",1.86],["Under 3.5",1.89]],7)
   ]});
  }
+ const romeNorteClubs=["Rome Norte FC","Norte United","Roma District SC","Capital Norte","Norte Rangers","Royal Roma"];
+ for(let i=0;i<3;i++){
+  const day=new Date(now);day.setDate(now.getDate()+Math.floor(i/2));day.setHours(i%2?21:17,0,0,0);
+  const id=-(8100+i),home=romeNorteClubs[i*2],away=romeNorteClubs[i*2+1];
+  const mk=(n,t,vals,j)=>({id:id*100-j,name:n,market_type:t,active:1,selections:vals.map((v,k)=>({id:id*1000-j*10-k,label:v[0],odds:v[1],active:1}))});
+  out.push({id,sport:"Football",competition:"ROME NORTE · VIRTUAL LEAGUE",home,away,starts_at:day.toISOString(),status:"upcoming",data_source:"fictional-rome-norte",odds_mode:"demo",markets:[
+   mk("Match Result (1X2)","1x2",[["1",2.10+i*.10],["X",3.20],["2",3.15+i*.08]],1),
+   mk("Double Chance","double_chance",[["1X",1.34],["12",1.30],["X2",1.58]],2),
+   mk("Both Teams To Score","btts",[["Yes",1.85],["No",1.90]],3),
+   mk("Total Corners 8.5","corners",[["Over 8.5",1.91],["Under 8.5",1.87]],4),
+   mk("Correct Score","correct_score",[["1-0",7.50],["1-1",6.50],["2-1",8.00],["0-1",8.50],["2-0",9.00]],5)
+  ]});
+ }
  return out;
 }
 function marketHTML(e,m){if(!m)return "";const cs=m.market_type==="correct_score";return `<section class="market-card"><div class="market-title"><span>${esc(m.name)}</span><span>${m.selections.length}</span></div><div class="${cs?"correct-grid":"odds"}">${m.selections.map(s=>`<button class="odd ${slip.some(x=>x.selectionId===s.id)?"selected":""}" data-selection="${s.id}" data-demo="${e.odds_mode==="demo"?"true":"false"}" data-label="${esc(s.label)}" data-odds="${s.odds}" data-event="${esc(e.home+" vs "+e.away)}" data-market="${esc(m.name)}"><span>${esc(s.label)}</span><b>${Number(s.odds).toFixed(2)}</b></button>`).join("")}</div></section>`}
