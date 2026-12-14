@@ -33,6 +33,15 @@ function buildVirtualFixtures(){
    mk("Correct Score","correct_score",[["1-0",7.50],["1-1",6.50],["2-1",8.00],["0-1",8.50],["2-0",9.00]],5)
   ]});
  }
+ const mratnKickoff=new Date(2026,11,15,16,0,0);
+ const mratnId=-8200,mratnMk=(n,t,vals,j)=>({id:mratnId*100-j,name:n,market_type:t,active:1,selections:vals.map((v,k)=>({id:mratnId*1000-j*10-k,label:v[0],odds:v[1],active:1}))});
+ out.push({id:mratnId,sport:"Football",competition:"ROME NORTE · VIRTUAL LEAGUE",home:"Mratn U17",away:"Botin U17",starts_at:mratnKickoff.toISOString(),status:"upcoming",data_source:"fictional-rome-norte",odds_mode:"demo",markets:[
+  mratnMk("Match Result (1X2)","1x2",[["1",2.10],["X",3.20],["2",3.15]],1),
+  mratnMk("Double Chance","double_chance",[["1X",1.34],["12",1.30],["X2",1.58]],2),
+  mratnMk("Both Teams To Score","btts",[["Yes",1.85],["No",1.90]],3),
+  mratnMk("Total Corners 8.5","corners",[["Over 8.5",1.91],["Under 8.5",1.87]],4),
+  mratnMk("Correct Score","correct_score",[["1-0",7.50],["1-1",6.50],["2-1",8.00],["0-1",8.50],["2-0",9.00]],5)
+ ]});
  return out;
 }
 function marketHTML(e,m){if(!m)return "";const cs=m.market_type==="correct_score";return `<section class="market-card"><div class="market-title"><span>${esc(m.name)}</span><span>${m.selections.length}</span></div><div class="${cs?"correct-grid":"odds"}">${m.selections.map(s=>`<button class="odd ${slip.some(x=>x.selectionId===s.id)?"selected":""}" data-selection="${s.id}" data-demo="${e.odds_mode==="demo"?"true":"false"}" data-label="${esc(s.label)}" data-odds="${s.odds}" data-event="${esc(e.home+" vs "+e.away)}" data-market="${esc(m.name)}"><span>${esc(s.label)}</span><b>${Number(s.odds).toFixed(2)}</b></button>`).join("")}</div></section>`}
